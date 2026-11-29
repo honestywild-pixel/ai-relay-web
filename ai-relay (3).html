@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<title>AI 릴레이</title>
+<style>
+:root{--bg:#111827;--panel:#1f2937;--line:#374151;--ink:#f3f4f6;--dim:#9ca3af;--accent:#60a5fa;--ok:#34d399;--bad:#f87171;--gpt:#10A37F;--claude:#D97757;--gemini:#4285F4;--user:#6B7280}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+header{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0;white-space:nowrap}
+.sp{flex:1}
+.chip{font-size:12px;padding:4px 10px;border-radius:999px;background:var(--panel);color:var(--dim);white-space:nowrap;border:1px solid var(--line)}
+.chip.ok{color:var(--ok)}.chip.bad{color:var(--bad)}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:40px;cursor:pointer}
+button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#0b1220;font-weight:700}
+button.ghost{background:transparent}
+button:disabled{opacity:.45;cursor:default}
+button.sel{outline:2px solid var(--accent)}
+input,textarea,select{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 10px;width:100%}
+textarea{resize:vertical}
+.muted{color:var(--dim);font-size:13px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+#layout{flex:1;display:grid;grid-template-columns:minmax(0,1fr);min-height:0}
+#list,#side{display:none;flex-direction:column;min-height:0;overflow-y:auto;padding:12px;gap:10px}
+#center{display:flex;flex-direction:column;min-height:0}
+#chat{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+#bar{border-top:1px solid var(--line);padding:10px 12px max(10px,env(safe-area-inset-bottom));background:#172033;display:flex;flex-direction:column;gap:8px}
+.tabs{display:flex;gap:6px}
+.tabs button{flex:1;min-height:34px;padding:4px}
+/* 좁은 화면: 탭으로 전환 */
+body[data-tab=list] #list{display:flex} body[data-tab=list] #center{display:none}
+body[data-tab=side] #side{display:flex} body[data-tab=side] #center{display:none}
+#mtabs{display:flex}
+@media (min-width:1100px){
+  #layout{grid-template-columns:300px minmax(0,1fr) 400px}
+  #list,#side{display:flex!important}
+  #center{display:flex!important}
+  #list{border-right:1px solid var(--line)} #side{border-left:1px solid var(--line)}
+  #mtabs{display:none}
+  #chat{padding:20px 28px}
+}
+/* 목록 */
+.fold-h{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--dim);padding:6px 4px;cursor:pointer;user-select:none}
+.sess{padding:9px 10px;border-radius:10px;cursor:pointer;background:var(--panel);border:1px solid transparent}
+.sess:hover{border-color:var(--line)}
+.sess.cur{border-color:var(--accent);background:rgba(96,165,250,.12)}
+.sess .t{font-size:14px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sess .m{font-size:11px;color:var(--dim)}
+/* 대화 */
+.turn{display:flex;flex-direction:column;gap:4px}
+.turn .h{display:flex;align-items:center;gap:8px;font-size:13px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.turn .b{background:var(--panel);border-radius:14px;padding:10px 14px;white-space:pre-wrap;word-break:break-word;font-size:15px}
+.turn.USER .b{background:#1e3a5f}
+.turn .acts{margin-left:auto;display:flex;gap:4px}
+.turn .acts button{min-height:26px;padding:0 8px;font-size:12px;background:transparent}
+.topic{background:#22304a}
+.aibtns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.aibtns button{min-height:48px;font-weight:700;color:#fff;border:none}
+.aibtns button.dim{opacity:.45}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>.grow{flex:1}
+.modes button{min-height:32px;padding:2px 12px;border-radius:999px;font-size:13px}
+.doc{white-space:pre-wrap;word-break:break-word;font-size:14px}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px;width:min(560px,94vw);padding:18px}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog label{display:block;font-size:13px;color:var(--dim);margin:10px 0 4px}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--dim);border-top-color:transparent;border-radius:50%;animation:sp 1s linear infinite;vertical-align:-2px}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+</style>
+</head>
+<body data-tab="chat">
+<header>
+  <h1>🔺 AI 릴레이</h1>
+  <span class="sp"></span>
+  <span id="syncChip" class="chip">로컬 저장</span>
+  <button class="ghost" id="setBtn" aria-label="설정" style="min-height:34px">⚙︎</button>
+</header>
+<div id="mtabs" class="tabs" style="padding:6px 10px;border-bottom:1px solid var(--line)">
+  <button data-t="list">📁 목록</button><button data-t="chat">💬 대화</button><button data-t="side">📋 회의록·합의문</button>
+</div>
+<div id="layout">
+  <aside id="list" aria-label="대화 목록"></aside>
+  <section id="center"><div id="chat"></div><div id="bar"></div></section>
+  <aside id="side" aria-label="회의록과 합의문"></aside>
+</div>
+<dialog id="dlg"></dialog>
+
+<script>
+{
+/* ======================= 공통 ======================= */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('air_' + k); const x = v == null ? null : JSON.parse(v); return x == null ? d : x; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('air_' + k, JSON.stringify(v)); } catch (e) { toast('저장 공간 오류: ' + e.message); } },
+};
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'x' + Date.now() + Math.random().toString(16).slice(2));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const hhmm = t => { const d = new Date(t); const now = new Date(); return d.toDateString() === now.toDateString() ? d.toTimeString().slice(0, 5) : (d.getMonth() + 1) + '/' + d.getDate(); };
+function md(text) { // 안전한 간단 마크다운: 먼저 이스케이프
+  return esc(text).split('\n').map(l => {
+    const t = l.trimStart();
+    if (/^#{1,6}\s/.test(t)) return '<b>' + t.replace(/^#+\s*/, '') + '</b>';
+    if (/^[-*]\s/.test(t)) l = l.replace(/^(\s*)[-*]\s/, '$1• ');
+    if (/^(---|\*\*\*|___)$/.test(t)) return '──────────';
+    return l.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  }).join('\n');
+}
+let toastTimer = null;
+function toast(msg) {
+  let el = $('#toast');
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; el.style.cssText = 'position:fixed;left:50%;top:64px;transform:translateX(-50%);background:#e5e7eb;color:#111;padding:10px 16px;border-radius:12px;z-index:99;max-width:90vw;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.4)'; document.body.appendChild(el); }
+  el.textContent = msg; el.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.style.display = 'none', 2800);
+}
+
+/* ======================= 모델 (Android 앱과 같은 JSON 형식) ======================= */
+const SP = {
+  USER: { label: '나', prompt: '사용자', color: 'var(--user)' },
+  GPT: { label: 'GPT', prompt: 'GPT', app: 'ChatGPT', url: 'https://chatgpt.com/', win: 'air_chatgpt', color: 'var(--gpt)' },
+  CLAUDE: { label: 'Claude', prompt: 'Claude', app: 'Claude', url: 'https://claude.ai/new', win: 'air_claude', color: 'var(--claude)' },
+  GEMINI: { label: 'Gemini', prompt: 'Gemini', color: 'var(--gemini)' },
+};
+const AIS = ['GPT', 'CLAUDE', 'GEMINI'];
+const MODES = {
+  DEBATE: { label: '토론', ins: '앞사람 주장을 인용해 반박하고, 다른 AI에게 질문을 넘깁니다.' },
+  REVIEW: { label: '리뷰', ins: '문제점을 심각도 순으로 짚고, 앞선 리뷰의 오류도 바로잡습니다.' },
+  CONSENSUS: { label: '합의', ins: '합의된 점과 갈리는 점을 나누고 최종안 하나로 정리합니다.' },
+};
+const PRESETS = {
+  NONE: { label: '역할 없음', roles: {} },
+  PRO_CON: { label: '찬성·반대·심판', roles: { GPT: '찬성 측 — 주제의 제안을 지지하고 실행 근거를 강화한다', CLAUDE: '반대 측 — 약점·위험·반례를 집요하게 찾는다', GEMINI: '심판 — 양측 주장을 근거의 질로 평가하고 판정한다' } },
+  PANEL: { label: '설계·비평·사용자', roles: { GPT: '설계자 — 구조와 실행 계획을 구체화한다', CLAUDE: '비평가 — 허점·위험·놓친 조건을 지적한다', GEMINI: '사용자 대변인 — 실제 쓰기 쉬운지, 현실적인지 판단한다' } },
+};
+const roleOf = (s, sp) => (s.roles && s.roles[sp]) || '';
+const shortRole = r => r.split('—')[0].trim().slice(0, 12);
+const tkey = t => t.time + '-' + t.speaker;
+function newSession(topic, context, mode, folder, roles) {
+  const now = Date.now();
+  return { id: uuid(), topic, context, mode, folder, roles, turns: [], removed: [], createdAt: now, updatedAt: now, summary: '', summaryTurns: 0, finalDoc: '', finalTurns: 0, deleted: false };
+}
+function normalize(s) {
+  return Object.assign({ context: '', folder: '', roles: {}, turns: [], removed: [], summary: '', summaryTurns: 0, finalDoc: '', finalTurns: 0, deleted: false, mode: 'DEBATE', order: [], check: null, links: {} }, s);
+}
+
+/* ======================= 상태 ======================= */
+let sessions = LS.get('sessions', {});
+Object.keys(sessions).forEach(k => sessions[k] = normalize(sessions[k]));
+let meta = LS.get('meta', {}); // id → { sha, dirty }
+let curId = LS.get('current', null);
+const cfg = () => LS.get('cfg', { geminiKey: '', model: 'gemini-flash-lite-latest', ghToken: '', ghRepo: '' });
+const st = { waiting: null, busy: false, status: '', round: { active: false, queue: [], total: 0 }, note: '', collapsed: new Set(LS.get('collapsed', [])), query: '', draft: null };
+const cur = () => (curId && sessions[curId] && !sessions[curId].deleted ? sessions[curId] : null);
+function saveAll() { LS.set('sessions', sessions); LS.set('meta', meta); LS.set('current', curId); }
+function touch(s) { s.updatedAt = Date.now(); meta[s.id] = Object.assign(meta[s.id] || {}, { dirty: true }); saveAll(); scheduleSync(); }
+
+/* ======================= 프롬프트 (앱 v2.6 규칙 + 직전 의견은 서로 다른 AI 2명) ======================= */
+const clip = (t, n) => t.length > n ? t.slice(0, n) + ' …(이하 생략)' : t;
+function suggestedNext(s) {
+  const last = [...s.turns].reverse().find(t => t.speaker !== 'USER');
+  return last ? AIS[(AIS.indexOf(last.speaker) + 1) % 3] : 'GEMINI';
+}
+const rolesLine = s => AIS.filter(a => roleOf(s, a)).map(a => SP[a].prompt + '=' + roleOf(s, a)).join(' / ');
+function buildPrompt(s, target) {
+  const T = s.turns;
+  let lastOwn = -1; T.forEach((t, i) => { if (t.speaker === target) lastOwn = i; });
+  const userIdx = T.map((t, i) => i).filter(i => i > lastOwn && T[i].speaker === 'USER');
+  const recentIdx = []; const seen = new Set();
+  for (let i = T.length - 1; i >= 0 && recentIdx.length < 2; i--) {
+    const sp = T[i].speaker; if (sp === target || sp === 'USER' || seen.has(sp)) continue;
+    seen.add(sp); recentIdx.unshift(i);
+  }
+  const focus = new Set([...userIdx, ...recentIdx]);
+  const hasSummary = s.summary && s.summaryTurns >= 1 && s.summaryTurns <= T.length;
+  const from = hasSummary ? s.summaryTurns : 0;
+  const older = []; let used = 0, skipped = 0;
+  for (let i = T.length - 1; i >= 0; i--) {
+    if (i < from || focus.has(i)) continue;
+    const t = T[i];
+    const label = t.speaker === target ? SP[t.speaker].prompt + '(당신)' : SP[t.speaker].prompt;
+    const line = '[' + label + '] ' + clip(t.text.replace(/\n/g, ' '), 400);
+    if (used + line.length > 4000) { skipped++; continue; }
+    older.unshift(line); used += line.length;
+  }
+  const recentNames = recentIdx.map(i => SP[T[i].speaker].prompt);
+  const others = AIS.filter(a => a !== target).map(a => SP[a].prompt).join(', ');
+  const L = [];
+  const mode = MODES[s.mode];
+  L.push(`[AI 릴레이 회의 — ${mode.label}]`);
+  L.push(`당신은 ${SP[target].prompt}입니다. 사용자, GPT, Claude, Gemini가 한 테이블에서 ${mode.label} 중입니다.`);
+  if (rolesLine(s)) { L.push('참가자 역할: ' + rolesLine(s)); if (roleOf(s, target)) L.push(`▶ 당신의 역할: ${roleOf(s, target)}. 이 관점을 끝까지 유지하되, 사실을 왜곡하지는 마세요.`); }
+  L.push('', '주제: ' + s.topic);
+  if (s.context.trim()) L.push('배경 설명(사실로 취급):', s.context.trim());
+  if (hasSummary) L.push('', `■ 회의록 — 지금까지의 핵심 주장·합의·쟁점 (발언 ${s.summaryTurns}개까지 정리)`, s.summary.trim());
+  const chk = s.check && s.check.turns <= T.length ? scoreCheck(s.check.raw) : null;
+  if (chk && chk.issues.length) {
+    const pick = (st2, crit) => chk.issues.filter(i => i.status === st2).map(i => '- ' + i.point + (crit && i.critical ? ' (핵심)' : ''));
+    L.push('', `■ 합의 점검 결과 (발언 ${s.check.turns}개 시점 · 합의도 ${chk.pct}% · ${chk.verdict})`);
+    const ag = pick('합의'), pa = pick('부분합의'), op = [...pick('대립', true), ...pick('미논의', true)];
+    if (ag.length) L.push('합의된 점 (다시 논쟁하지 말 것):', ...ag);
+    if (pa.length) L.push('부분 합의 (세부만 조율):', ...pa);
+    if (op.length) L.push('남은 쟁점:', ...op);
+    const bad = chk.facts.filter(f => f.status === '틀림' || f.status === '근거부족').map(f => `- [${f.by || '?'}] ${f.claim} → ${f.status}${f.note ? ' (' + f.note + ')' : ''}`);
+    if (bad.length) L.push('팩트체크에서 걸린 주장:', ...bad);
+    if (s.check.raw.next && chk.tone !== 'ok') L.push('점검이 제안한 다음 질문: ' + s.check.raw.next);
+  }
+  if (older.length || skipped) {
+    L.push('', hasSummary ? '■ 회의록 이후 발언 (요약)' : '■ 이전 흐름 (요약, 오래된 순)');
+    if (skipped) L.push(`(더 오래된 발언 ${skipped}개 생략)`);
+    L.push(...older);
+  }
+  if (recentIdx.length) {
+    L.push('', `■ 직전 의견 ${recentIdx.length}개 (전문) — 이 의견들에 이어서 답하세요`);
+    recentIdx.forEach(i => L.push('[' + SP[T[i].speaker].prompt + ']', clip(T[i].text, 3500), ''));
+  }
+  if (userIdx.length) { L.push('', '■ 사용자의 새 질문·의견 — 가장 먼저 직접 답하세요'); userIdx.forEach(i => L.push('"' + T[i].text.trim() + '"')); }
+  const rules = [];
+  if (userIdx.length) rules.push('첫 단락에서 사용자의 질문·의견에 직접 답하세요. 토론 규칙은 그다음입니다.');
+  if (chk && chk.issues.length) {
+    rules.push("합의 점검의 '합의된 점'은 다시 논쟁하지 말고, '남은 쟁점' 중 (핵심) 표시부터 진전시키세요.");
+    if (chk.wrong || chk.weak) rules.push("'팩트체크에서 걸린 주장'은 근거 없이 되풀이하지 말고, 바로잡거나 확인 가능한 근거를 대세요.");
+  }
+  if (hasSummary) rules.push("회의록의 '합의된 점'은 다시 논쟁하지 말고, '남은 쟁점'과 '답을 기다리는 질문'을 진전시키세요.");
+  const who = recentNames.join(', ');
+  if (s.mode === 'DEBATE') {
+    if (!recentIdx.length) rules.push('첫 발언입니다. 분명한 입장 하나를 세우고 근거 2~3개를 드세요.', `마지막 줄은 "→ [${others} 중 한 명]에게 질문: …" 형식으로 질문 1개.`);
+    else rules.push(`직전 의견(${who})의 핵심 주장을 각각 1개씩 "…"로 짧게 인용하고, 동의인지 반박인지 밝히세요.`, '반박에는 근거나 반례를 드세요. 동의하더라도 빠진 점을 반드시 지적하세요.', '누군가 당신에게 질문했다면 그 질문에 답하세요.', '당신의 이전 주장이 반박당했다면 인정하거나 재반박하세요. 같은 말을 반복하지 마세요.', `마지막 줄은 "→ [${others} 중 한 명]에게 질문: …" 형식으로 날카로운 질문 1개.`);
+  } else if (s.mode === 'REVIEW') {
+    rules.push('검토 대상(주제·배경·직전 의견)의 문제점을 치명 / 중요 / 사소 순서로 나열하세요.');
+    if (recentIdx.length) rules.push(`직전 의견(${who})의 지적 중 틀렸거나 과장된 것은 이름을 들어 바로잡으세요.`);
+    rules.push('문제마다 구체적인 수정안을 붙이세요.', `마지막 줄은 "→ [${others} 중 한 명]에게 확인 요청: …" 1개.`);
+  } else {
+    rules.push("지금까지 '합의된 점'과 '아직 갈리는 점'을 나눠 정리하세요.", '갈리는 점마다 누구 의견이 더 타당한지 판단하고 이유를 쓰세요.', '실행 가능한 최종안 하나를 단계별로 제시하세요.', '마지막 줄은 "→ 남은 쟁점: …" 1개.');
+  }
+  L.push('', '■ 당신의 차례 — 규칙');
+  rules.forEach((r, i) => L.push(`${i + 1}. ${r}`));
+  L.push('', '- 이름표나 \'~의 발언\' 같은 머리말 없이 바로 본문으로 시작하세요.', '- 무조건 동의하지 마세요. 확실하지 않은 것은 확실하지 않다고 밝히세요.', '- 한국어로, 700자 이내, 핵심만.');
+  return L.join('\n');
+}
+function transcriptBlock(s) {
+  const blocks = s.turns.map((t, i) => `[${i + 1}. ${SP[t.speaker].prompt}]\n` + clip(t.text, 2000));
+  const kept = []; let used = 0;
+  for (let i = blocks.length - 1; i >= 0; i--) { if (used + blocks[i].length > 24000) break; kept.unshift(blocks[i]); used += blocks[i].length; }
+  return (kept.length < blocks.length ? `(앞선 발언 ${blocks.length - kept.length}개 생략)\n` : '') + kept.join('\n\n');
+}
+function summaryPrompt(s) {
+  return [`다음은 사용자·GPT·Claude·Gemini가 참여한 AI 릴레이 회의(${MODES[s.mode].label}) 기록입니다.`,
+    '다음 발언자가 이 회의록만 읽고도 전체 문맥을 이해해 최종 합의로 나아갈 수 있도록 회의록을 작성하세요.', '',
+    '주제: ' + s.topic, s.context.trim() ? '배경: ' + s.context.trim() : '', rolesLine(s) ? '역할: ' + rolesLine(s) : '', '',
+    '=== 기록 (오래된 순) ===', transcriptBlock(s), '',
+    '=== 작성 형식 (이 제목 그대로) ===', '[참가자별 핵심 주장]', '- GPT: 최신 입장 1~2문장 (입장이 바뀌었으면 \'→\'로 변화 표시)', '- Claude: …', '- Gemini: …', '- 사용자: 질문·요구 사항',
+    '[합의된 점]', '- …', '[남은 쟁점]', '- 쟁점: 누구 입장 vs 누구 입장', '[답을 기다리는 질문]', '- 누가 → 누구에게: …', '[현재 결론 초안]', '- 지금까지 기준 최선의 결론 1~3줄', '',
+    "규칙: 기록에 없는 내용을 지어내지 말 것. 아직 발언하지 않은 참가자는 '아직 발언 없음'. 마크다운 굵은 글씨 금지. 한국어, 1,200자 이내."].filter(x => x !== null).join('\n');
+}
+function finalPrompt(s) {
+  return [`다음은 사용자·GPT·Claude·Gemini가 참여한 AI 릴레이 회의(${MODES[s.mode].label}) 기록입니다.`,
+    "회의를 끝맺는 '최종 합의문'을 작성하세요. 사용자가 이 문서만 보고 바로 실행할 수 있어야 합니다.", '',
+    '주제: ' + s.topic, s.context.trim() ? '배경: ' + s.context.trim() : '', rolesLine(s) ? '역할: ' + rolesLine(s) : '',
+    s.summary ? `\n=== 회의록 (발언 ${s.summaryTurns}개 기준) ===\n` + s.summary.trim() : '', '',
+    '=== 기록 (오래된 순) ===', transcriptBlock(s), '',
+    '=== 작성 형식 (이 제목 그대로) ===', '[결론]', '- 한두 문장으로 최종 결정', '[합의 수준]', '- 만장일치 / 다수 합의(누가 반대했는지) / 미합의 중 하나와 이유',
+    '[핵심 근거]', '- 결론을 뒷받침하는 근거 3개 이내 (누구의 주장이었는지 표시)', '[실행 단계]', '1. 바로 할 일부터 순서대로',
+    '[남은 위험·반대 의견]', '- 해소되지 않은 반론과 주의할 점', '[확인이 필요한 것]', '- 추정에 기대고 있어 사실 확인이 필요한 항목', '',
+    '규칙: 기록에 없는 내용을 지어내지 말 것. 합의되지 않은 것을 합의된 것처럼 쓰지 말 것. 마크다운 굵은 글씨 금지. 한국어, 1,500자 이내.'].join('\n');
+}
+/* 합의도 점검: AI는 '쟁점별 상태'만 판정하고, 퍼센트와 결론은 아래 규칙으로 앱이 직접 계산한다 */
+function checkPrompt(s, search) {
+  return [`다음은 사용자·GPT·Claude·Gemini가 참여한 AI 릴레이 회의(${MODES[s.mode].label}) 기록입니다. 당신은 중립 감사관입니다.`,
+    '토론이 어디까지 합의됐는지, 핵심 주장이 사실인지, 최선의 결론에 도달했는지 점검하세요.', '',
+    '주제: ' + s.topic, s.context.trim() ? '배경(사실로 취급): ' + s.context.trim() : '', rolesLine(s) ? '역할: ' + rolesLine(s) : '',
+    s.summary ? `\n=== 회의록 (발언 ${s.summaryTurns}개 기준) ===\n` + s.summary.trim() : '', '',
+    '=== 기록 (오래된 순) ===', transcriptBlock(s), '',
+    '=== 출력: 아래 JSON 하나만, 코드블록이나 다른 말 없이 ===',
+    '{"issues":[{"point":"쟁점 한 줄","status":"합의|부분합의|대립|미논의","critical":true,"who":"누가 어떤 입장인지 짧게"}],',
+    ' "facts":[{"claim":"토론에서 나온 사실 주장 한 줄","by":"GPT|Claude|Gemini|사용자","status":"확인|근거부족|틀림|확인불가","note":"판단 근거 한 줄"}],',
+    ' "best":{"reached":true,"reason":"최선의 결론에 도달했다고(또는 아니라고) 보는 이유 한 줄","missing":"더 나은 결론을 위해 빠진 것 (없으면 빈 문자열)"},',
+    ' "next":"토론을 더 한다면 다음에 다뤄야 할 질문 하나 (끝났으면 빈 문자열)"}', '',
+    '규칙:',
+    '- issues: 주제에 대한 결론을 좌우하는 핵심 쟁점 3~8개. critical은 결론을 뒤집을 수 있는 쟁점이면 true.',
+    '- 합의 = 모든 참가자가 같은 결론. 부분합의 = 방향은 같고 세부가 다름. 대립 = 결론이 다름. 미논의 = 중요한데 아무도 다루지 않음.',
+    '- facts: 결론에 영향을 주는 사실 주장 최대 6개. 의견·취향은 넣지 말 것.',
+    search ? '- facts는 Google 검색으로 확인하세요. 검색으로 확인되지 않으면 "확인불가"로 두고, 추측으로 "확인"을 주지 마세요.'
+      : '- 웹 검색을 쓸 수 없습니다. 당신이 확실히 아는 것만 "확인"/"틀림"으로 판정하고, 나머지는 "확인불가"로 두세요.',
+    '- 기록에 없는 주장을 만들어내지 말 것. 한국어.'].filter(x => x !== '').join('\n');
+}
+const ISSUE_W = { '합의': 1, '부분합의': 0.5, '대립': 0, '미논의': 0 };
+function scoreCheck(r) {
+  const issues = (r.issues || []).filter(i => i && i.point && i.status in ISSUE_W);
+  const facts = (r.facts || []).filter(f => f && f.claim);
+  const pts = issues.reduce((a, i) => a + ISSUE_W[i.status], 0);
+  const pct = issues.length ? Math.round(pts / issues.length * 100) : 0;
+  const n = st => issues.filter(i => i.status === st).length;
+  const critOpen = issues.filter(i => i.critical && i.status !== '합의').length;
+  const wrong = facts.filter(f => f.status === '틀림').length;
+  const weak = facts.filter(f => f.status === '근거부족' || f.status === '확인불가').length;
+  const factOk = wrong === 0 && weak === 0;
+  const best = !!(r.best && r.best.reached);
+  const why = [];
+  if (pct < 80) why.push(`합의도 ${pct}% (80% 미만)`);
+  if (critOpen) why.push(`핵심 쟁점 ${critOpen}개 미합의`);
+  if (wrong) why.push(`틀린 사실 주장 ${wrong}개`);
+  if (!best) why.push('최선의 결론 미도달');
+  let verdict, tone;
+  if (!why.length) { verdict = '합의하면 됩니다 — 더 토론하지 않아도 돼요'; tone = 'ok'; }
+  else if (pct >= 60 && !wrong && critOpen <= 1) { verdict = '거의 다 왔어요 — 남은 쟁점 1~2개만 더 다루세요'; tone = 'mid'; }
+  else { verdict = '토론을 더 이어가세요'; tone = 'bad'; }
+  const formula = `(합의 ${n('합의')}×1 + 부분합의 ${n('부분합의')}×0.5 + 대립 ${n('대립')}×0 + 미논의 ${n('미논의')}×0) ÷ 쟁점 ${issues.length}개 = ${pts}÷${issues.length} → ${pct}%`;
+  return { issues, facts, pct, formula, critOpen, wrong, weak, factOk, best, why, verdict, tone };
+}
+function parseJSON(text) {
+  const m = text.replace(/```(json)?/g, '').match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('점검 결과를 읽지 못했어요. 다시 시도해 주세요.');
+  try { return JSON.parse(m[0]); } catch (e) { throw new Error('점검 결과 형식이 깨졌어요. 다시 시도해 주세요.'); }
+}
+/* 맥락 포함 복사: 회의록 + 회의록 이후 흐름 + 합의 현황 + 선택한 답변 전문 */
+function contextPack(s, idx) {
+  const t = s.turns[idx], L = [];
+  L.push(`[AI 릴레이 — ${MODES[s.mode].label} 맥락 포함 전달]`, '주제: ' + s.topic);
+  if (s.context.trim()) L.push('배경: ' + s.context.trim());
+  if (rolesLine(s)) L.push('역할: ' + rolesLine(s));
+  const hasSum = s.summary && s.summaryTurns >= 1;
+  const sumUpTo = hasSum ? Math.min(s.summaryTurns, idx) : 0;
+  if (hasSum) L.push('', `■ 지금까지의 핵심 토론 (회의록, 발언 ${s.summaryTurns}개 기준)`, s.summary.trim());
+  const mid = s.turns.slice(sumUpTo, idx);
+  if (mid.length) {
+    const lines = mid.map(x => '[' + SP[x.speaker].prompt + '] ' + clip(x.text.replace(/\s+/g, ' '), 220));
+    const keep = lines.slice(-8);
+    L.push('', hasSum ? '■ 회의록 이후 흐름 (요약)' : '■ 앞선 흐름 (요약)');
+    if (keep.length < lines.length) L.push(`(더 오래된 발언 ${lines.length - keep.length}개 생략)`);
+    L.push(...keep);
+  }
+  if (s.check) {
+    const r = scoreCheck(s.check.raw), pick = st => r.issues.filter(i => i.status === st).map(i => '- ' + i.point);
+    L.push('', `■ 합의 현황 (발언 ${s.check.turns}개 시점 점검 · 합의도 ${r.pct}% · ${r.verdict})`);
+    const ag = pick('합의'), pa = pick('부분합의'), op = [...pick('대립'), ...pick('미논의')];
+    if (ag.length) L.push('합의된 점:', ...ag);
+    if (pa.length) L.push('부분 합의:', ...pa);
+    if (op.length) L.push('남은 쟁점:', ...op);
+    const bad = r.facts.filter(f => f.status === '틀림' || f.status === '근거부족').map(f => `- ${f.claim} → ${f.status}${f.note ? ' (' + f.note + ')' : ''}`);
+    if (bad.length) L.push('팩트체크 주의:', ...bad);
+  } else if (s.finalDoc) L.push('', `■ 최종 합의문 (발언 ${s.finalTurns}개 기준)`, s.finalDoc.trim());
+  L.push('', `■ 전달할 답변 — [${SP[t.speaker].prompt}]${roleOf(s, t.speaker) ? ' (' + shortRole(roleOf(s, t.speaker)) + ')' : ''}`, t.text.trim());
+  L.push('', '위 맥락과 합의 현황을 바탕으로 이 답변에 이어서 의견을 주세요. 이미 합의된 점은 다시 논쟁하지 말고, 남은 쟁점을 진전시켜 주세요.');
+  return L.join('\n');
+}
+/* 회의록이 오래됐으면 갱신 후 복사 (ClipboardItem에 Promise를 넘겨 클릭 권한을 유지) */
+async function copyWithContext(s, idx) {
+  const label = SP[s.turns[idx].speaker].label + ' 답변을 맥락과 함께';
+  const need = cfg().geminiKey && s.turns.length >= 3 && summaryStale(s) && !st.busy;
+  if (need && window.ClipboardItem && navigator.clipboard.write) {
+    st.busy = true; setStatus('회의록 갱신 후 복사 중…');
+    const textP = makeSummary(s).catch(() => toast('회의록 갱신 실패 — 기존 회의록으로 복사해요.')).then(() => contextPack(s, idx));
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': textP.then(t => new Blob([t], { type: 'text/plain' })) })]);
+      toast(label + ' 복사했어요.');
+    } catch (e) { showText('맥락 포함 복사 (길게 눌러 전체 선택)', await textP); }
+    finally { st.busy = false; st.status = ''; renderAll(); }
+    return;
+  }
+  const text = contextPack(s, idx);
+  try { await navigator.clipboard.writeText(text); toast(label + ' 복사했어요.'); }
+  catch (e) { showText('맥락 포함 복사 (길게 눌러 전체 선택)', text); }
+}
+const exportAll = s => [`# ${s.topic}`, '방식: ' + MODES[s.mode].label, s.context.trim() ? '배경: ' + s.context.trim() : '', ...s.turns.map(t => `\n[${SP[t.speaker].prompt}]\n${t.text}`)].filter(Boolean).join('\n');
+const exportSummary = s => `# ${s.topic} — 회의록 (${MODES[s.mode].label}, 발언 ${s.summaryTurns}개 기준)\n${s.context.trim() ? '배경: ' + s.context.trim() + '\n' : ''}\n${s.summary.trim()}`;
+const exportFinal = s => `# ${s.topic} — 최종 합의문 (발언 ${s.finalTurns}개 기준)\n${s.context.trim() ? '배경: ' + s.context.trim() + '\n' : ''}\n${s.finalDoc.trim()}`;
+
+/* ======================= Gemini ======================= */
+async function gemini(prompt, opt = {}) {
+  const c = cfg(); gemini.sources = [];
+  if (!c.geminiKey) throw new Error('설정에서 Gemini 키를 넣어 주세요.');
+  const FALLBACK = 'gemini-flash-lite-latest';
+  const models = [c.model || FALLBACK]; if (models[0] !== FALLBACK) models.push(FALLBACK);
+  let lastErr = null;
+  for (let mi = 0; mi < models.length; mi++) {
+    if (mi) setStatus(`가벼운 모델(${models[mi]})로 바꿔 시도 중…`);
+    for (let a = 1; a <= 3; a++) {
+      let res;
+      try {
+        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(models[mi])}:generateContent`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': c.geminiKey },
+          body: JSON.stringify(Object.assign({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }, opt.search ? { tools: [{ google_search: {} }] } : {})),
+        });
+      } catch (e) { lastErr = new Error('인터넷 연결을 확인하세요.'); if (a < 3) { await sleep(2000 * a); continue; } throw lastErr; }
+      const body = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const parts = body.candidates?.[0]?.content?.parts || [];
+        const text = parts.filter(p => !p.thought).map(p => p.text || '').join('').trim();
+        if (!text) throw new Error(body.promptFeedback?.blockReason ? 'Gemini가 답을 거부했어요 (' + body.promptFeedback.blockReason + ')' : 'Gemini 응답이 비어 있어요.');
+        gemini.sources = (body.candidates?.[0]?.groundingMetadata?.groundingChunks || []).map(g => g.web).filter(w => w && w.uri).map(w => ({ uri: w.uri, title: w.title || w.uri }));
+        return text;
+      }
+      const detail = (body.error?.message || '').slice(0, 160);
+      lastErr = new Error(({ 400: '요청 오류: 키나 모델 이름을 확인하세요.', 401: 'API 키가 올바르지 않아요.', 403: 'API 키가 올바르지 않거나 권한이 없어요.', 404: '모델을 찾을 수 없어요. 설정에서 모델 이름을 확인하세요.', 429: '무료 사용 한도에 도달했어요.' }[res.status] || 'Gemini 오류 (' + res.status + ')') + (detail ? '\n' + detail : ''));
+      if (res.status === 429) break;
+      if ([500, 502, 503, 504].includes(res.status)) { if (a < 3) { setStatus(`Gemini 서버 혼잡 — 다시 시도 중 (${a}/3)`); await sleep(2000 * a); continue; } break; }
+      throw lastErr;
+    }
+  }
+  throw lastErr || new Error('Gemini 호출에 실패했어요.');
+}
+
+/* ======================= 동작 ======================= */
+function setStatus(t) { st.status = t; renderBar(); }
+function addTurn(speaker, text) {
+  const s = cur(); if (!s) return;
+  let time = Date.now(); if (s.turns.length && time <= s.turns[s.turns.length - 1].time) time = s.turns[s.turns.length - 1].time + 1;
+  s.turns.push({ speaker, text, time }); touch(s); renderAll();
+}
+function undoLast() {
+  const s = cur(); if (!s || !s.turns.length) return;
+  const t = s.turns.pop(); s.removed.push(tkey(t));
+  if (s.check && s.check.turns > s.turns.length) s.check = null;
+  if (s.summaryTurns > s.turns.length) { s.summary = ''; s.summaryTurns = 0; }
+  touch(s); renderAll();
+}
+const summaryStale = s => !s.summary || s.summaryTurns !== s.turns.length;
+async function makeSummary(s) {
+  setStatus('회의록 정리 중…');
+  const text = await gemini(summaryPrompt(s));
+  const n = s.turns.length; s.summary = text.trim(); s.summaryTurns = n; touch(s);
+}
+async function autoSummary(s) {
+  if (!cfg().geminiKey || s.turns.length < 3 || !summaryStale(s)) return;
+  try { await makeSummary(s); } catch (e) { toast('회의록 자동 정리 실패 — 요약 없이 진행해요.'); }
+}
+async function withBusy(fn) {
+  if (st.busy) return false; st.busy = true; renderBar();
+  try { await fn(); return true; } catch (e) { toast(e.message || String(e)); return false; } finally { st.busy = false; st.status = ''; renderAll(); }
+}
+function askGemini() {
+  const s = cur(); if (!s) return;
+  if (!cfg().geminiKey) { openSettings(); return; }
+  withBusy(async () => {
+    await autoSummary(s);
+    setStatus('Gemini가 답하는 중…');
+    const reply = await gemini(buildPrompt(s, 'GEMINI'));
+    addTurn('GEMINI', reply);
+  }).then(ok => { if (ok) advanceRound(); else stopRound(true); });
+}
+/* GPT·Claude: 회의록이 필요하면 먼저 정리 → '복사하고 열기' 버튼 (브라우저 정책상 클릭 한 번 필요) */
+async function askManual(sp, viaClick) {
+  const s = cur(); if (!s || st.busy) return;
+  const needSum = cfg().geminiKey && s.turns.length >= 3 && summaryStale(s);
+  if (needSum) await withBusy(() => autoSummary(s));
+  st.waiting = { speaker: sp, prompt: buildPrompt(s, sp), opened: false };
+  if (viaClick && !needSum) await copyAndOpen();
+  renderAll();
+}
+async function copyAndOpen() {
+  const w = st.waiting; if (!w) return;
+  try { await navigator.clipboard.writeText(w.prompt); w.copied = true; } catch (e) { w.copied = false; }
+  const s = cur(), link = s && s.links && s.links[w.speaker];
+  window.open(link || SP[w.speaker].url, SP[w.speaker].win);
+  w.opened = true;
+  toast(!w.copied ? '자동 복사가 막혔어요. "질문 보기"에서 직접 복사하세요.' : link ? `질문을 복사했어요. 연결된 ${SP[w.speaker].app} 대화에 붙여넣으세요.` : `질문을 복사했어요. 새 채팅이 열려요 — 대화가 시작되면 주소를 🔗에 연결해 두세요.`);
+  renderBar();
+}
+function submitAnswer(text) {
+  const w = st.waiting; if (!w) return;
+  const t = (text || '').trim();
+  if (!t) { toast('붙여넣을 답이 비어 있어요.'); return; }
+  if (t === w.prompt.trim()) { toast(`아직 질문이 들어 있어요. ${SP[w.speaker].app}의 답을 복사해 주세요.`); return; }
+  st.waiting = null; addTurn(w.speaker, t); advanceRound(true);
+}
+async function pasteFromClipboard() {
+  try { submitAnswer(await navigator.clipboard.readText()); }
+  catch (e) { toast('클립보드 읽기가 막혔어요. 아래 칸에 Ctrl+V(길게 눌러 붙여넣기) 하세요.'); }
+}
+function cancelWaiting() { st.waiting = null; stopRound(true); renderAll(); }
+/* 한 바퀴 */
+function defaultOrder(s) { const first = AIS.indexOf(suggestedNext(s)); return [0, 1, 2].map(i => AIS[(first + i) % 3]); }
+const relayOrder = s => (s.order && s.order.length ? s.order : defaultOrder(s));
+function startRound() {
+  const s = cur(); if (!s || st.busy || st.waiting) return;
+  let q = [...relayOrder(s)];
+  if (!cfg().geminiKey && q.includes('GEMINI')) { q = q.filter(x => x !== 'GEMINI'); toast('Gemini 키가 없어 Gemini 차례는 건너뜁니다.'); }
+  if (!q.length) { toast('순서에 넣을 AI가 없어요.'); return; }
+  st.round = { active: true, queue: q, total: q.length };
+  advanceRound(true);
+}
+function stopRound(silent) { if (st.round.active && !silent) toast('한 바퀴를 멈췄어요.'); st.round = { active: false, queue: [], total: 0 }; renderBar(); }
+function advanceRound(viaClick) {
+  if (!st.round.active) return;
+  const next = st.round.queue.shift();
+  if (!next) { st.round.active = false; toast('한 바퀴 완료! 회의록이나 최종 합의문으로 정리해 보세요.'); renderBar(); return; }
+  if (next === 'GEMINI') askGemini(); else askManual(next, !!viaClick);
+}
+function makeFinal() {
+  const s = cur(); if (!s) return;
+  if (s.turns.length < 3) { toast('발언이 3개 이상 쌓인 뒤에 만들 수 있어요.'); return; }
+  withBusy(async () => {
+    await autoSummary(s);
+    setStatus('최종 합의문 작성 중…');
+    const text = await gemini(finalPrompt(s));
+    s.finalDoc = text.trim(); s.finalTurns = s.turns.length; touch(s);
+    toast('최종 합의문을 만들었어요.');
+  });
+}
+function runCheck() {
+  const s = cur(); if (!s) return;
+  if (!cfg().geminiKey) { toast('합의도 점검은 Gemini(무료 키)가 맡아요. 설정에서 키를 넣어 주세요.'); openSettings(); return; }
+  if (s.turns.filter(t => t.speaker !== 'USER').length < 2) { toast('AI 발언이 2개 이상 쌓인 뒤에 점검할 수 있어요.'); return; }
+  withBusy(async () => {
+    await autoSummary(s);
+    let raw, grounded = true;
+    setStatus('합의도·팩트 점검 중 (Google 검색 사용)…');
+    try { raw = await gemini(checkPrompt(s, true), { search: true }); }
+    catch (e) {
+      if (/한도|키가|권한/.test(e.message)) throw e;
+      grounded = false; setStatus('검색 없이 다시 점검 중…');
+      raw = await gemini(checkPrompt(s, false));
+    }
+    const sources = grounded ? gemini.sources.slice(0, 8) : [];
+    const r = parseJSON(raw);
+    s.check = { at: Date.now(), turns: s.turns.length, grounded: grounded && sources.length > 0, sources, raw: r };
+    touch(s);
+    const sc = scoreCheck(r);
+    toast(`합의도 ${sc.pct}% · ${sc.verdict}`);
+    setTab('side');
+  });
+}
+function refreshSummary() {
+  const s = cur(); if (!s) return;
+  if (!s.turns.length) { toast('정리할 발언이 아직 없어요.'); return; }
+  withBusy(() => makeSummary(s)).then(ok => ok && toast('회의록을 정리했어요.'));
+}
+async function copyText(t, label) { try { await navigator.clipboard.writeText(t); toast(label + ' 복사했어요.'); } catch (e) { toast('복사가 막혔어요.'); } }
+
+/* ======================= 렌더링 ======================= */
+function renderAll() { renderList(); renderChat(); renderBar(); renderSide(); renderSync(); }
+function renderList() {
+  const L = $('#list');
+  const q = st.query.trim().toLowerCase();
+  const all = Object.values(sessions).filter(s => !s.deleted).filter(s => !q || (s.topic + ' ' + s.folder + ' ' + s.context).toLowerCase().includes(q)).sort((a, b) => b.updatedAt - a.updatedAt);
+  const groups = {};
+  all.forEach(s => { const f = s.folder.trim() || '미분류'; (groups[f] = groups[f] || []).push(s); });
+  const names = Object.keys(groups).sort((a, b) => (a === '미분류') - (b === '미분류') || a.localeCompare(b, 'ko'));
+  L.innerHTML = `
+    <button class="primary" id="newBtn">＋ 새 대화</button>
+    <input id="search" placeholder="주제·폴더 검색" value="${esc(st.query)}">
+    ${names.map(f => `
+      <div class="fold-h" data-f="${esc(f)}"><span>${st.collapsed.has(f) ? '▸' : '▾'} 📁 ${esc(f)} <span class="muted">${groups[f].length}</span></span>
+        ${f !== '미분류' ? `<button class="ghost" data-fm="${esc(f)}" style="min-height:26px;padding:0 8px">⋯</button>` : ''}</div>
+      ${st.collapsed.has(f) ? '' : groups[f].map(s => `
+        <div class="sess ${s.id === curId ? 'cur' : ''}" data-id="${esc(s.id)}">
+          <div class="t">${esc(s.topic)}</div>
+          <div class="m">${MODES[s.mode].label} · 발언 ${s.turns.length}${s.summary ? ' · 회의록' : ''}${s.finalDoc ? ' · 합의문' : ''} · ${hhmm(s.updatedAt)}</div>
+        </div>`).join('')}`).join('') || '<div class="muted">저장된 대화가 없어요.</div>'}`;
+  $('#newBtn').onclick = () => { curId = null; st.waiting = null; stopRound(true); saveAll(); setTab('chat'); renderAll(); };
+  const se = $('#search'); se.oninput = () => { st.query = se.value; renderList(); const n = $('#search'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+  L.querySelectorAll('.fold-h').forEach(h => h.onclick = e => { if (e.target.closest('button')) return; const f = h.dataset.f; st.collapsed.has(f) ? st.collapsed.delete(f) : st.collapsed.add(f); LS.set('collapsed', [...st.collapsed]); renderList(); });
+  L.querySelectorAll('.sess').forEach(el => el.onclick = () => { if (st.busy) return; curId = el.dataset.id; st.waiting = null; stopRound(true); saveAll(); setTab('chat'); renderAll(); });
+  L.querySelectorAll('[data-fm]').forEach(b => b.onclick = () => folderMenu(b.dataset.fm));
+}
+function renderChat() {
+  const C = $('#chat'); const s = cur();
+  if (!s) { renderStart(C); return; }
+  C.innerHTML = `
+    <div class="card topic">
+      ${s.folder ? `<div class="muted">📁 ${esc(s.folder)}</div>` : ''}
+      <div style="font-size:17px;font-weight:700">${esc(s.topic)}</div>
+      ${s.context ? `<div class="muted" style="white-space:pre-wrap;max-height:6em;overflow:auto">배경: ${esc(s.context)}</div>` : ''}
+      <div class="row" style="margin-top:6px"><span class="muted grow">역할: ${rolesLine(s) ? AIS.filter(a => roleOf(s, a)).map(a => SP[a].label + ' ' + esc(shortRole(roleOf(s, a)))).join(' · ') : '없음'}</span>
+        <button class="ghost" id="rolesBtn" style="min-height:30px">🎭 역할</button><button class="ghost" id="sessMenu" style="min-height:30px">⋯</button></div>
+    </div>
+    ${s.turns.length ? '' : '<div class="muted" style="text-align:center">아래에서 첫 번째로 답할 AI를 고르세요.</div>'}
+    ${s.turns.map((t, i) => `
+      <div class="turn ${t.speaker}">
+        <div class="h"><span class="dot" style="background:${SP[t.speaker].color}"></span><b>${SP[t.speaker].label}</b>
+          ${roleOf(s, t.speaker) ? `<span class="muted" style="color:${SP[t.speaker].color}">${esc(shortRole(roleOf(s, t.speaker)))}</span>` : ''}
+          <span class="muted">${hhmm(t.time)}</span>
+          <span class="acts"><button data-ctx="${i}" title="맥락·합의 현황 포함 복사">📦 맥락복사</button><button data-copy="${i}">본문</button>${i === s.turns.length - 1 && !st.busy && !st.waiting ? '<button id="undo">지우기</button>' : ''}</span></div>
+        <div class="b">${md(t.text)}</div>
+      </div>`).join('')}`;
+  $('#rolesBtn').onclick = rolesDialog;
+  $('#sessMenu').onclick = () => sessionMenu(s);
+  C.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyText(s.turns[+b.dataset.copy].text, SP[s.turns[+b.dataset.copy].speaker].label + ' 발언을'));
+  C.querySelectorAll('[data-ctx]').forEach(b => b.onclick = () => copyWithContext(s, +b.dataset.ctx));
+  const u = $('#undo'); if (u) u.onclick = undoLast;
+  C.scrollTop = C.scrollHeight;
+}
+function renderStart(C) {
+  const d = st.draft || (st.draft = { topic: '', context: '', folder: '', mode: 'DEBATE', preset: 'NONE' });
+  const folders = [...new Set(Object.values(sessions).filter(s => !s.deleted).map(s => s.folder).filter(Boolean))].sort();
+  C.innerHTML = `
+    <div class="card" style="max-width:760px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:10px">
+      <div style="font-size:22px;font-weight:800">무엇을 논의할까요?</div>
+      <div class="muted">GPT · Claude · Gemini가 서로의 답을 읽고 이어서 답합니다.</div>
+      <textarea id="dTopic" rows="3" placeholder="주제나 질문">${esc(d.topic)}</textarea>
+      <textarea id="dCtx" rows="3" placeholder="배경 설명 (선택) — AI가 알아야 할 사실">${esc(d.context)}</textarea>
+      <input id="dFolder" placeholder="폴더 (선택)" value="${esc(d.folder)}">
+      ${folders.length ? `<div class="row">${folders.map(f => `<button class="ghost" data-pf="${esc(f)}" style="min-height:30px">📁 ${esc(f)}</button>`).join('')}</div>` : ''}
+      <div class="row modes">${Object.entries(MODES).map(([k, m]) => `<button data-m="${k}" class="${d.mode === k ? 'sel' : ''}">${m.label}</button>`).join('')}<span class="muted">${esc(MODES[d.mode].ins)}</span></div>
+      <div class="row modes"><span class="muted">AI 역할</span>${Object.entries(PRESETS).map(([k, p]) => `<button data-p="${k}" class="${d.preset === k ? 'sel' : ''}">${p.label}</button>`).join('')}</div>
+      <button class="primary" id="startBtn" style="min-height:52px">시작</button>
+      ${cfg().geminiKey ? '' : '<button class="ghost" id="keyBtn">Gemini 무료 키 설정하기</button>'}
+    </div>`;
+  const sync = () => { d.topic = $('#dTopic').value; d.context = $('#dCtx').value; d.folder = $('#dFolder').value; };
+  ['#dTopic', '#dCtx', '#dFolder'].forEach(id => $(id).oninput = sync);
+  C.querySelectorAll('[data-pf]').forEach(b => b.onclick = () => { sync(); d.folder = b.dataset.pf; renderChat(); });
+  C.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { sync(); d.mode = b.dataset.m; renderChat(); });
+  C.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { sync(); d.preset = b.dataset.p; renderChat(); });
+  $('#startBtn').onclick = () => {
+    sync(); if (!d.topic.trim()) { toast('주제를 적어 주세요.'); return; }
+    const s = newSession(d.topic.trim(), d.context.trim(), d.mode, d.folder.trim(), { ...PRESETS[d.preset].roles });
+    sessions[s.id] = s; curId = s.id; st.draft = null; touch(s); renderAll();
+  };
+  const k = $('#keyBtn'); if (k) k.onclick = openSettings;
+}
+function renderBar() {
+  const B = $('#bar'); const s = cur();
+  if (!s) { B.innerHTML = ''; B.style.display = 'none'; return; }
+  B.style.display = 'flex';
+  const r = st.round;
+  const roundLine = r.active ? `<div class="row"><span class="grow">🔁 한 바퀴 진행 중 (${r.total - r.queue.length}/${r.total})${r.queue[0] ? ' · 다음: ' + SP[r.queue[0]].label : ' · 마지막 차례'}</span><button class="ghost" id="stopR" style="min-height:30px">중지</button></div>` : '';
+  if (st.busy) {
+    B.innerHTML = roundLine + `<div style="padding:14px;text-align:center"><span class="spin"></span> ${esc(st.status || '처리 중…')}</div>`;
+  } else if (st.waiting) {
+    const w = st.waiting, app = SP[w.speaker].app;
+    B.innerHTML = roundLine + `
+      <div class="row"><b style="color:${SP[w.speaker].color}">${SP[w.speaker].label} 차례</b><span class="muted grow">${w.opened ? '① 완료 — ' + app + '에 붙여넣고 보낸 뒤, 답을 복사해 오세요' : '① 질문을 복사하고 ' + app + '을 엽니다'}</span></div>
+      <div class="row"><button class="${w.opened ? '' : 'primary'} grow" id="openBtn" style="background:${w.opened ? '' : SP[w.speaker].color};border:none;color:#fff">📋 ${w.opened ? '다시 복사·열기' : '복사하고 ' + app + ' 열기'}</button><button class="ghost" id="peek">질문 보기</button><button class="ghost" id="cancelW">취소</button></div>
+      <div class="row"><button class="ghost grow" id="linkBtn" style="min-height:34px;font-size:13px;text-align:left">${s.links && s.links[w.speaker] ? '🔗 이어 쓰는 ' + app + ' 대화 연결됨 — ' + esc(s.links[w.speaker].replace(/^https:\/\//, '').slice(0, 34)) + '…' : '🔗 지금은 새 채팅이 열려요 — 이어 쓸 ' + app + ' 대화 연결하기'}</button></div>
+      <textarea id="pasteBox" rows="3" placeholder="② ${app}의 답을 여기에 붙여넣기 (길게 눌러 붙여넣기 · Ctrl+V)">${esc(w.draft || '')}</textarea>
+      <div class="row"><button class="primary grow" id="upBtn" style="min-height:48px" ${w.draft && w.draft.trim() ? '' : 'disabled'}>⬆ 대화창에 올리기</button><button id="clipBtn" style="min-height:48px">📥 클립보드에서 가져오기</button></div>`;
+    $('#openBtn').onclick = copyAndOpen;
+    $('#cancelW').onclick = cancelWaiting;
+    $('#linkBtn').onclick = () => linkDialog(w.speaker);
+    $('#peek').onclick = () => showText(SP[w.speaker].label + '에게 보낼 질문', w.prompt);
+    $('#clipBtn').onclick = pasteFromClipboard;
+    const pb = $('#pasteBox'), up = $('#upBtn');
+    // 모바일 키보드(Gboard 클립보드 등)는 paste 이벤트 없이 글자만 넣으므로, 입력 내용을 보관하고 버튼으로 올린다
+    pb.oninput = () => { w.draft = pb.value; up.disabled = !pb.value.trim(); };
+    up.onclick = () => submitAnswer(pb.value);
+    // PC에서 Ctrl+V는 지금처럼 바로 등록, Ctrl+Enter로도 올리기
+    pb.addEventListener('paste', e => { if (!matchMedia('(pointer:fine)').matches) return; const t = e.clipboardData && e.clipboardData.getData('text'); if (t && !pb.value.trim()) { e.preventDefault(); submitAnswer(t); } });
+    pb.onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitAnswer(pb.value); } };
+  } else {
+    const next = suggestedNext(s);
+    B.innerHTML = roundLine + `
+      <div class="row modes">${Object.entries(MODES).map(([k, m]) => `<button data-m="${k}" class="${s.mode === k ? 'sel' : ''}">${m.label}</button>`).join('')}
+        <span class="sp"></span><span class="muted">다음: ${SP[next].label}</span><button id="chkBtn" style="min-height:32px;padding:2px 12px;border-radius:999px;font-size:13px">🎯 ${s.check ? '합의 ' + scoreCheck(s.check.raw).pct + '%' + (s.check.turns < s.turns.length ? ' ↻' : '') : '합의 점검'}</button></div>
+      <div class="aibtns">${AIS.map(a => `<button data-ai="${a}" class="${a === next ? '' : 'dim'}" style="background:${SP[a].color}">${SP[a].label}</button>`).join('')}</div>
+      <div class="row"><button id="roundBtn" class="grow">🔁 이어달리기: ${relayOrder(s).map(a => SP[a].label).join(' → ')}${s.order && s.order.length ? '' : ' (자동)'}</button><button class="ghost" id="orderBtn">순서</button></div>
+      <div class="row"><textarea id="note" class="grow" rows="1" placeholder="AI에게 질문·의견 (다음 AI가 먼저 답해요) — Ctrl+Enter로 넣기">${esc(st.note)}</textarea><button id="noteBtn">넣기</button></div>`;
+    B.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { s.mode = b.dataset.m; touch(s); renderBar(); });
+    B.querySelectorAll('[data-ai]').forEach(b => b.onclick = () => b.dataset.ai === 'GEMINI' ? askGemini() : askManual(b.dataset.ai, true));
+    $('#roundBtn').onclick = startRound;
+    $('#orderBtn').onclick = orderDialog;
+    $('#chkBtn').onclick = () => (s.check && s.check.turns === s.turns.length) ? (setTab('side'), renderSide()) : runCheck();
+    const note = $('#note');
+    note.oninput = () => st.note = note.value;
+    const send = () => { const t = note.value.trim(); if (!t) return; st.note = ''; addTurn('USER', t); toast('질문을 넣었어요. 다음 AI가 먼저 답합니다.'); };
+    note.onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } };
+    $('#noteBtn').onclick = send;
+  }
+  const sr = $('#stopR'); if (sr) sr.onclick = () => stopRound(false);
+}
+function renderSide() {
+  const S = $('#side'); const s = cur();
+  if (!s) { S.innerHTML = '<div class="muted">대화를 열면 회의록과 최종 합의문이 여기에 보입니다.</div>'; return; }
+  const doc = (title, body, basis, mk, cp, mkLabel) => {
+    const behind = s.turns.length - basis;
+    return `<div class="card">
+      <div class="row"><b class="grow">${title}</b>${body ? `<button class="ghost" data-cp="${cp}" style="min-height:30px">복사</button>` : ''}<button data-mk="${mk}" style="min-height:30px" ${st.busy || st.waiting ? 'disabled' : ''}>${body ? (behind > 0 ? '갱신' : '다시') : mkLabel}</button></div>
+      ${body ? `<div class="muted">발언 ${basis}개 기준${behind > 0 ? ` · 이후 ${behind}개 미반영` : ' · 최신'}</div><div class="doc" style="margin-top:6px">${md(body)}</div>` : `<div class="muted">아직 없어요.</div>`}
+    </div>`;
+  };
+  S.innerHTML = checkCard(s) + doc('✅ 최종 합의문', s.finalDoc, s.finalTurns, 'final', 'final', '만들기') + doc('📋 회의록', s.summary, s.summaryTurns, 'sum', 'sum', '만들기') +
+    `<button id="cpAll">📄 전체 대화 복사</button>`;
+  S.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => b.dataset.mk === 'final' ? makeFinal() : b.dataset.mk === 'check' ? runCheck() : refreshSummary());
+  S.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => b.dataset.cp === 'final' ? copyText(exportFinal(s), '최종 합의문을') : copyText(exportSummary(s), '회의록을'));
+  $('#cpAll').onclick = () => copyText(exportAll(s), '전체 대화를');
+  const aq = S.querySelector('[data-askq]'); if (aq) aq.onclick = () => { addTurn('USER', s.check.raw.next); setTab('chat'); toast('질문을 넣었어요. 다음 AI가 먼저 답합니다.'); };
+}
+function checkCard(s) {
+  const dis = st.busy || st.waiting ? 'disabled' : '';
+  if (!s.check) return `<div class="card"><div class="row"><b class="grow">🎯 합의도 점검</b><button data-mk="check" style="min-height:30px" ${dis}>점검하기</button></div>
+    <div class="muted">몇 %나 합의됐는지, 사실 주장이 맞는지, 더 토론할지 합의할지를 Gemini가 판정해요.</div></div>`;
+  const c = s.check, r = scoreCheck(c.raw), behind = s.turns.length - c.turns;
+  const col = { ok: 'var(--ok)', mid: '#fbbf24', bad: 'var(--bad)' }[r.tone];
+  const IC = { '합의': '🟢', '부분합의': '🟡', '대립': '🔴', '미논의': '⚪' };
+  const FC = { '확인': '✅', '근거부족': '⚠️', '틀림': '❌', '확인불가': '❔' };
+  const yn = (ok, t) => `<div>${ok ? '✅' : '❌'} ${t}</div>`;
+  return `<div class="card" style="border-color:${col}">
+    <div class="row"><b class="grow">🎯 합의도 점검</b><button data-mk="check" style="min-height:30px" ${dis}>${behind > 0 ? '다시 점검' : '다시'}</button></div>
+    <div class="muted">발언 ${c.turns}개 기준${behind > 0 ? ` · 이후 ${behind}개 미반영` : ' · 최신'} · ${c.grounded ? 'Google 검색으로 팩트체크' : '검색 없이 점검 (팩트는 참고용)'}</div>
+    <div style="display:flex;align-items:baseline;gap:10px;margin-top:8px"><span style="font-size:34px;font-weight:800;color:${col}">${r.pct}%</span><span>합의</span></div>
+    <div style="height:8px;background:var(--bg);border-radius:99px;overflow:hidden"><div style="height:100%;width:${r.pct}%;background:${col}"></div></div>
+    <div class="muted" style="margin-top:4px">계산: ${esc(r.formula)}</div>
+    <div style="margin-top:10px;padding:10px;border-radius:10px;background:var(--bg);font-weight:700;color:${col}">${r.tone === 'ok' ? '🤝 ' : r.tone === 'mid' ? '⏳ ' : '🔁 '}${esc(r.verdict)}</div>
+    ${r.why.length ? `<div class="muted" style="margin-top:4px">이유: ${esc(r.why.join(' · '))}</div>` : ''}
+    <div style="margin-top:10px;font-size:14px">
+      ${yn(r.pct >= 80 && !r.critOpen, `합의 수준 — 핵심 쟁점 미합의 ${r.critOpen}개`)}
+      ${yn(r.factOk, `팩트체크 — 틀림 ${r.wrong} · 근거부족/확인불가 ${r.weak} · 전체 ${r.facts.length}`)}
+      ${yn(r.best, '최선의 결론 — ' + esc((c.raw.best && c.raw.best.reason) || ''))}
+    </div>
+    ${c.raw.best && c.raw.best.missing ? `<div class="muted" style="margin-top:4px">빠진 것: ${esc(c.raw.best.missing)}</div>` : ''}
+    <details style="margin-top:10px"><summary>쟁점 ${r.issues.length}개</summary>${r.issues.map(i => `<div style="margin-top:6px;font-size:14px">${IC[i.status]} <b>${esc(i.status)}</b>${i.critical ? ' · 핵심' : ''} — ${esc(i.point)}${i.who ? `<div class="muted">${esc(i.who)}</div>` : ''}</div>`).join('')}</details>
+    <details style="margin-top:6px"><summary>팩트체크 ${r.facts.length}개</summary>${r.facts.map(f => `<div style="margin-top:6px;font-size:14px">${FC[f.status] || '❔'} <b>${esc(f.status)}</b> — ${esc(f.claim)} <span class="muted">(${esc(f.by || '')})</span>${f.note ? `<div class="muted">${esc(f.note)}</div>` : ''}</div>`).join('') || '<div class="muted">사실 주장이 없었어요.</div>'}
+      ${c.sources.length ? `<div class="muted" style="margin-top:6px">출처: ${c.sources.map(x => `<a href="${esc(x.uri)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(x.title)}</a>`).join(' · ')}</div>` : ''}</details>
+    ${c.raw.next && r.tone !== 'ok' ? `<div style="margin-top:8px;font-size:14px">👉 다음에 다룰 질문: ${esc(c.raw.next)}</div>` : ''}
+    ${r.tone === 'ok' ? `<button class="primary" data-mk="final" style="margin-top:10px;width:100%" ${dis}>✅ 최종 합의문 만들기</button>` : c.raw.next ? `<button data-askq style="margin-top:10px;width:100%" ${dis}>👉 이 질문을 토론에 넣기</button>` : ''}
+    <div class="muted" style="margin-top:6px">※ 쟁점 상태는 Gemini의 판정이고, %와 결론은 위 계산식으로 앱이 매깁니다.</div>
+  </div>`;
+}
+function setTab(t) { document.body.dataset.tab = t; document.querySelectorAll('#mtabs button').forEach(b => b.classList.toggle('sel', b.dataset.t === t)); }
+document.querySelectorAll('#mtabs button').forEach(b => b.onclick = () => setTab(b.dataset.t));
+
+/* ======================= 대화상자 ======================= */
+const dlg = $('#dlg');
+function showText(title, text) {
+  dlg.innerHTML = `<b>${esc(title)}</b><textarea readonly rows="14" style="margin-top:10px">${esc(text)}</textarea><div class="row" style="margin-top:10px"><button class="grow" id="dCp">복사</button><button class="ghost" id="dX">닫기</button></div>`;
+  $('#dCp').onclick = () => copyText(text, ''); $('#dX').onclick = () => dlg.close(); dlg.showModal();
+}
+function rolesDialog() {
+  const s = cur(); if (!s) return;
+  dlg.innerHTML = `<b>AI 역할</b>
+    <div class="row" style="margin-top:8px">${Object.entries(PRESETS).map(([k, p]) => `<button class="ghost" data-p="${k}" style="min-height:30px">${p.label}</button>`).join('')}</div>
+    ${AIS.map(a => `<label>${SP[a].label} 역할</label><textarea rows="2" id="r_${a}">${esc(roleOf(s, a))}</textarea>`).join('')}
+    <div class="muted" style="margin-top:6px">비워 두면 역할 없이 참여합니다. 다음 차례부터 적용됩니다.</div>
+    <div class="row" style="margin-top:10px"><button class="primary grow" id="rOk">저장</button><button class="ghost" id="rX">닫기</button></div>`;
+  dlg.querySelectorAll('[data-p]').forEach(b => b.onclick = () => AIS.forEach(a => $('#r_' + a).value = PRESETS[b.dataset.p].roles[a] || ''));
+  $('#rOk').onclick = () => { s.roles = {}; AIS.forEach(a => { const v = $('#r_' + a).value.trim(); if (v) s.roles[a] = v; }); touch(s); dlg.close(); renderAll(); };
+  $('#rX').onclick = () => dlg.close(); dlg.showModal();
+}
+/* GPT·Claude 채팅방 연결: 대화(세션)마다 이어 쓸 채팅 주소를 저장 */
+const LINK_OK = { GPT: /^https:\/\/(chatgpt\.com|chat\.openai\.com)\/(g\/[^/]+\/)?c\/[\w-]+/, CLAUDE: /^https:\/\/claude\.ai\/chat\/[\w-]+/ };
+const LINK_EX = { GPT: 'https://chatgpt.com/c/…', CLAUDE: 'https://claude.ai/chat/…' };
+function checkLink(sp, raw) {
+  const u = (raw || '').trim().match(/https:\/\/\S+/); const url = u ? u[0].replace(/[)\]>"'.,]+$/, '') : '';
+  if (!url) return { err: '링크가 없어요. ' + LINK_EX[sp] + ' 형식의 주소를 붙여넣으세요.' };
+  if (/\/share\//.test(url)) return { err: '공유(share) 링크는 읽기 전용이라 이어 쓸 수 없어요. 브라우저 주소창의 주소를 복사해 주세요.' };
+  if (!LINK_OK[sp].test(url)) return { err: SP[sp].app + ' 대화 주소가 아니에요. ' + LINK_EX[sp] + ' 형식이어야 해요.' };
+  return { url: url.split('#')[0] };
+}
+function linkDialog(sp) {
+  const s = cur(); if (!s) return; s.links = s.links || {};
+  const app = SP[sp].app, now = s.links[sp] || '';
+  dlg.innerHTML = `<b>🔗 이어 쓸 ${app} 대화 연결</b>
+    <div class="muted" style="margin-top:6px">이 릴레이 대화에서 '복사하고 열기'를 누르면 아래 ${app} 대화가 열립니다.<br>
+    ① Chrome에서 ${app} 대화를 열고 ② 주소창을 길게 눌러 주소 복사 ③ 아래에 붙여넣기</div>
+    <label>${app} 대화 주소</label><input id="lkU" placeholder="${LINK_EX[sp]}" value="${esc(now)}" autocomplete="off" inputmode="url">
+    <div id="lkE" class="muted" style="color:var(--bad);min-height:1.2em;margin-top:4px"></div>
+    <div class="row" style="margin-top:6px"><button class="primary grow" id="lkOk">연결</button><button id="lkClip">📥 클립보드에서</button></div>
+    <div class="row" style="margin-top:8px">${now ? `<button class="ghost" id="lkTest">열어 보기</button><button class="ghost" id="lkDel" style="color:var(--bad)">연결 끊기 (새 채팅으로)</button>` : ''}<span class="sp"></span><button class="ghost" id="lkX">닫기</button></div>`;
+  const save = raw => { const r = checkLink(sp, raw); if (r.err) { $('#lkE').textContent = r.err; return; } s.links[sp] = r.url; touch(s); dlg.close(); renderBar(); toast(app + ' 대화를 연결했어요. 다음부터 이 대화가 열려요.'); };
+  $('#lkOk').onclick = () => save($('#lkU').value);
+  $('#lkClip').onclick = async () => { try { const t = await navigator.clipboard.readText(); $('#lkU').value = t.trim(); save(t); } catch (e) { $('#lkE').textContent = '클립보드 읽기가 막혔어요. 칸을 길게 눌러 붙여넣으세요.'; } };
+  const del = $('#lkDel'); if (del) del.onclick = () => { delete s.links[sp]; touch(s); dlg.close(); renderBar(); toast('연결을 끊었어요. 다음엔 새 채팅이 열려요.'); };
+  const tst = $('#lkTest'); if (tst) tst.onclick = () => window.open(now, SP[sp].win);
+  $('#lkX').onclick = () => dlg.close(); dlg.showModal();
+}
+/* 이어달리기 순서: 누르는 순서대로 쌓기 (같은 AI 반복 가능, 최대 6명) */
+function orderDialog() {
+  const s = cur(); if (!s) return;
+  let seq = [...(s.order && s.order.length ? s.order : defaultOrder(s))];
+  const draw = () => {
+    dlg.innerHTML = `<b>이어달리기 순서</b>
+      <div class="muted" style="margin-top:4px">아래 AI를 누르는 순서대로 쌓입니다. 같은 AI를 여러 번 넣을 수 있어요 (최대 6).</div>
+      <div class="card" style="margin-top:10px;background:var(--bg);display:flex;flex-direction:column;gap:6px;min-height:56px">
+        ${seq.length ? seq.map((a, i) => `<div class="row"><b style="width:22px">${i + 1}</b><span class="dot" style="background:${SP[a].color}"></span><span class="grow">${SP[a].label}</span>
+          <button class="ghost" data-up="${i}" style="min-height:34px;padding:0 10px" ${i ? '' : 'disabled'} aria-label="위로">▲</button>
+          <button class="ghost" data-dn="${i}" style="min-height:34px;padding:0 10px" ${i < seq.length - 1 ? '' : 'disabled'} aria-label="아래로">▼</button>
+          <button class="ghost" data-rm="${i}" style="min-height:34px;padding:0 10px" aria-label="빼기">✕</button></div>`).join('') : '<div class="muted">비어 있어요. 아래에서 AI를 눌러 넣으세요.</div>'}
+      </div>
+      <div class="aibtns" style="margin-top:10px">${AIS.map(a => `<button data-add="${a}" style="background:${SP[a].color}" ${seq.length >= 6 ? 'disabled' : ''}>＋ ${SP[a].label}</button>`).join('')}</div>
+      ${!cfg().geminiKey && seq.includes('GEMINI') ? '<div class="muted" style="color:var(--bad);margin-top:6px">Gemini 키가 없어서 Gemini 차례는 건너뜁니다.</div>' : ''}
+      <div class="row" style="margin-top:10px"><button class="ghost" id="oClr">비우기</button><button class="ghost" id="oAuto">자동(추천 순서)</button></div>
+      <div class="row" style="margin-top:10px"><button class="primary grow" id="oGo" ${seq.length ? '' : 'disabled'}>저장하고 시작</button><button id="oOk" ${seq.length ? '' : 'disabled'}>저장</button><button class="ghost" id="oX">닫기</button></div>`;
+    dlg.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { if (seq.length < 6) seq.push(b.dataset.add); draw(); });
+    dlg.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { seq.splice(+b.dataset.rm, 1); draw(); });
+    dlg.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { const i = +b.dataset.up; [seq[i - 1], seq[i]] = [seq[i], seq[i - 1]]; draw(); });
+    dlg.querySelectorAll('[data-dn]').forEach(b => b.onclick = () => { const i = +b.dataset.dn; [seq[i + 1], seq[i]] = [seq[i], seq[i + 1]]; draw(); });
+    $('#oClr').onclick = () => { seq = []; draw(); };
+    $('#oAuto').onclick = () => { s.order = []; touch(s); dlg.close(); renderBar(); toast('자동 순서(마지막 발언 다음 AI부터)로 돌렸어요.'); };
+    const save = () => { s.order = [...seq]; touch(s); dlg.close(); renderBar(); };
+    $('#oOk').onclick = () => { save(); toast('순서를 저장했어요.'); };
+    $('#oGo').onclick = () => { save(); startRound(); };
+    $('#oX').onclick = () => dlg.close();
+  };
+  draw(); dlg.showModal();
+}
+function sessionMenu(s) {
+  const folders = [...new Set(Object.values(sessions).filter(x => !x.deleted).map(x => x.folder).filter(Boolean))].sort();
+  dlg.innerHTML = `<b>${esc(s.topic)}</b>
+    <label>폴더 (비우면 미분류)</label><input id="mF" value="${esc(s.folder)}">
+    ${folders.length ? `<div class="row" style="margin-top:6px">${folders.map(f => `<button class="ghost" data-pf="${esc(f)}" style="min-height:30px">📁 ${esc(f)}</button>`).join('')}</div>` : ''}
+    <div class="row" style="margin-top:12px"><button class="primary grow" id="mOk">폴더 저장</button><button class="ghost" id="mX">닫기</button></div>
+    <button class="ghost" id="mDel" style="margin-top:10px;color:var(--bad);width:100%">이 대화 삭제</button>`;
+  dlg.querySelectorAll('[data-pf]').forEach(b => b.onclick = () => $('#mF').value = b.dataset.pf);
+  $('#mOk').onclick = () => { s.folder = $('#mF').value.trim(); touch(s); dlg.close(); renderAll(); };
+  $('#mDel').onclick = () => { if ($('#mDel').dataset.c) { s.deleted = true; touch(s); if (curId === s.id) curId = null; saveAll(); dlg.close(); renderAll(); toast('대화를 삭제했어요.'); } else { $('#mDel').dataset.c = 1; $('#mDel').textContent = '한 번 더 누르면 삭제'; } };
+  $('#mX').onclick = () => dlg.close(); dlg.showModal();
+}
+function folderMenu(f) {
+  const list = Object.values(sessions).filter(s => !s.deleted && s.folder === f);
+  dlg.innerHTML = `<b>📁 ${esc(f)} (대화 ${list.length}개)</b>
+    <label>폴더 이름</label><input id="fN" value="${esc(f)}">
+    <div class="row" style="margin-top:10px"><button class="primary grow" id="fOk">이름 저장</button><button class="ghost" id="fX">닫기</button></div>
+    <button class="ghost" id="fDel1" style="margin-top:10px;width:100%">폴더만 삭제 (대화는 미분류로)</button>
+    <button class="ghost" id="fDel2" style="margin-top:6px;width:100%;color:var(--bad)">폴더와 대화 모두 삭제</button>`;
+  $('#fOk').onclick = () => { const n = $('#fN').value.trim(); if (!n) return; list.forEach(s => { s.folder = n; touch(s); }); dlg.close(); renderAll(); };
+  $('#fDel1').onclick = () => { list.forEach(s => { s.folder = ''; touch(s); }); dlg.close(); renderAll(); };
+  $('#fDel2').onclick = () => { const b = $('#fDel2'); if (b.dataset.c) { list.forEach(s => { s.deleted = true; touch(s); }); if (list.some(s => s.id === curId)) curId = null; saveAll(); dlg.close(); renderAll(); } else { b.dataset.c = 1; b.textContent = `한 번 더 누르면 대화 ${list.length}개 삭제`; } };
+  $('#fX').onclick = () => dlg.close(); dlg.showModal();
+}
+function openSettings() {
+  const c = cfg();
+  dlg.innerHTML = `<b style="font-size:17px">설정</b>
+    <label>Gemini API 키 ${c.geminiKey ? '<span style="color:var(--ok)">✓ 저장됨</span>' : ''}</label><input id="sK" type="password" value="${esc(c.geminiKey)}" autocomplete="off">
+    <div class="muted">무료 키 발급: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent)">aistudio.google.com/apikey</a></div>
+    <label>Gemini 모델</label><input id="sM" value="${esc(c.model)}">
+    <hr style="border-color:var(--line);margin:14px 0 4px">
+    <b>☁ PC·휴대폰 동기화 (GitHub 비공개 저장소)</b>
+    <label>저장소 (아이디/저장소이름)</label><input id="sR" placeholder="honestywild-pixel/ai-relay-data" value="${esc(c.ghRepo)}">
+    <label>GitHub 토큰 ${c.ghToken ? '<span style="color:var(--ok)">✓ 저장됨</span>' : ''}</label><input id="sT" type="password" value="${esc(c.ghToken)}" autocomplete="off">
+    <div class="muted">키와 토큰은 이 브라우저에만 저장되고 동기화되지 않습니다.</div>
+    <div class="row" style="margin-top:12px"><button class="primary grow" id="sOk">저장</button><button id="sSync">지금 동기화</button><button class="ghost" id="sX">닫기</button></div>`;
+  const read = () => ({ geminiKey: $('#sK').value.trim(), model: $('#sM').value.trim() || 'gemini-flash-lite-latest', ghRepo: $('#sR').value.trim().replace(/^https:\/\/github\.com\//, '').replace(/\/$/, ''), ghToken: $('#sT').value.trim() });
+  $('#sOk').onclick = () => { LS.set('cfg', read()); dlg.close(); toast('설정을 저장했어요.'); renderAll(); syncNow(); };
+  $('#sSync').onclick = () => { LS.set('cfg', read()); dlg.close(); syncNow(true); };
+  $('#sX').onclick = () => dlg.close(); dlg.showModal();
+}
+$('#setBtn').onclick = openSettings;
+
+/* ======================= GitHub 동기화 ======================= */
+const sync = { running: false, timer: null, last: LS.get('lastSync', 0), error: '' };
+const ghOn = () => { const c = cfg(); return !!(c.ghToken && /^[\w.-]+\/[\w.-]+$/.test(c.ghRepo)); };
+const b64enc = str => { const bytes = new TextEncoder().encode(str); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin); };
+const b64dec = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\n/g, '')), ch => ch.charCodeAt(0)));
+async function gh(path, opt = {}) {
+  const c = cfg();
+  const res = await fetch('https://api.github.com/repos/' + c.ghRepo + path, {
+    ...opt, headers: { Authorization: 'Bearer ' + c.ghToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opt.body ? { 'Content-Type': 'application/json' } : {}) },
+  });
+  if (res.status === 404 && (!opt.method || opt.method === 'GET')) return null;
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error((res.status === 401 ? '토큰이 올바르지 않아요' : res.status === 403 ? '토큰 권한이 부족해요 (Contents: Read and write 필요)' : res.status === 404 ? '저장소를 찾을 수 없어요' : 'GitHub 오류 ' + res.status) + (body.message ? ' — ' + body.message : '')); e.status = res.status; throw e; }
+  return body;
+}
+/* 병합: 발언은 합집합(지운 발언 제외), 나머지 필드는 더 최근에 수정된 쪽 */
+function merge(a, b) {
+  if (!a) return normalize(b); if (!b) return normalize(a);
+  a = normalize(a); b = normalize(b);
+  const newer = a.updatedAt >= b.updatedAt ? a : b;
+  const removed = [...new Set([...a.removed, ...b.removed])];
+  const map = new Map();
+  [...a.turns, ...b.turns].forEach(t => { const k = tkey(t); if (!removed.includes(k) && !map.has(k)) map.set(k, t); });
+  const turns = [...map.values()].sort((x, y) => x.time - y.time);
+  const m = { ...newer, turns, removed, updatedAt: Math.max(a.updatedAt, b.updatedAt), deleted: a.deleted || b.deleted };
+  if (m.summaryTurns > turns.length) { m.summary = ''; m.summaryTurns = 0; }
+  if (m.finalTurns > turns.length) m.finalTurns = turns.length;
+  return m;
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function renderSync() {
+  const ch = $('#syncChip');
+  if (!ghOn()) { ch.className = 'chip'; ch.textContent = '로컬 저장'; return; }
+  if (sync.running) { ch.className = 'chip'; ch.textContent = '☁ 동기화 중…'; return; }
+  if (sync.error) { ch.className = 'chip bad'; ch.textContent = '☁ 동기화 오류'; ch.title = sync.error; return; }
+  ch.className = 'chip ok'; ch.textContent = sync.last ? '☁ ' + hhmm(sync.last) + ' 동기화' : '☁ 연결됨'; ch.title = '';
+}
+$('#syncChip').onclick = () => { if (sync.error) toast(sync.error); else syncNow(true); };
+function scheduleSync() { if (!ghOn()) return; clearTimeout(sync.timer); sync.timer = setTimeout(() => syncNow(), 2500); }
+async function syncNow(verbose) {
+  if (!ghOn()) { if (verbose) toast('설정에서 저장소와 토큰을 넣어 주세요.'); return; }
+  if (sync.running) return; sync.running = true; sync.error = ''; renderSync();
+  try {
+    const remote = (await gh('/contents/sessions')) || [];
+    const rmap = new Map((Array.isArray(remote) ? remote : []).filter(f => f.name.endsWith('.json')).map(f => [f.name.slice(0, -5), f.sha]));
+    let changed = false;
+    // 1) 원격에 있는 대화
+    for (const [id, sha] of rmap) {
+      const m = meta[id] || {};
+      if (m.sha === sha && !m.dirty) continue;
+      const file = await gh('/contents/sessions/' + id + '.json');
+      if (!file) continue;
+      const rs = normalize(JSON.parse(b64dec(file.content)));
+      const local = sessions[id];
+      const merged = merge(local, rs);
+      if (!local || !same(local, merged)) { sessions[id] = merged; changed = true; }
+      if (!same(rs, merged)) {
+        const put = await gh('/contents/sessions/' + id + '.json', { method: 'PUT', body: JSON.stringify({ message: 'sync ' + id, content: b64enc(JSON.stringify(merged)), sha: file.sha }) });
+        meta[id] = { sha: put.content.sha, dirty: false };
+      } else meta[id] = { sha: file.sha, dirty: false };
+    }
+    // 2) 로컬에만 있는 대화
+    for (const id of Object.keys(sessions)) {
+      if (rmap.has(id)) continue;
+      const put = await gh('/contents/sessions/' + id + '.json', { method: 'PUT', body: JSON.stringify({ message: 'add ' + id, content: b64enc(JSON.stringify(sessions[id])) }) });
+      meta[id] = { sha: put.content.sha, dirty: false };
+    }
+    sync.last = Date.now(); LS.set('lastSync', sync.last); saveAll();
+    if (changed) { if (curId && sessions[curId] && sessions[curId].deleted) curId = null; renderList(); renderSide(); if (!st.waiting && !st.busy) { renderChat(); renderBar(); } }
+    if (verbose) toast('동기화했어요.');
+  } catch (e) {
+    sync.error = e.message || String(e);
+    if (e.status === 409 || e.status === 422) { sync.error = ''; setTimeout(() => syncNow(), 1500); } // 동시 수정 → 다시 병합
+    else if (verbose) toast(sync.error);
+  } finally { sync.running = false; renderSync(); }
+}
+addEventListener('focus', () => syncNow());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 60000);
+
+/* ======================= 시작 ======================= */
+setTab(cur() ? 'chat' : (Object.values(sessions).some(s => !s.deleted) ? 'list' : 'chat'));
+renderAll();
+syncNow();
+window.__air = { merge, buildPrompt, sessions: () => sessions };
+}
+</script>
+</body>
+</html>
