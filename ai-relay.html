@@ -147,7 +147,7 @@ function newSession(topic, context, mode, folder, roles) {
   return { id: uuid(), topic, context, mode, folder, roles, turns: [], removed: [], createdAt: now, updatedAt: now, summary: '', summaryTurns: 0, finalDoc: '', finalTurns: 0, deleted: false };
 }
 function normalize(s) {
-  return Object.assign({ context: '', folder: '', roles: {}, turns: [], removed: [], summary: '', summaryTurns: 0, finalDoc: '', finalTurns: 0, deleted: false, mode: 'DEBATE' }, s);
+  return Object.assign({ context: '', folder: '', roles: {}, turns: [], removed: [], summary: '', summaryTurns: 0, finalDoc: '', finalTurns: 0, deleted: false, mode: 'DEBATE', order: [] }, s);
 }
 
 /* ======================= 상태 ======================= */
@@ -359,11 +359,13 @@ async function pasteFromClipboard() {
 }
 function cancelWaiting() { st.waiting = null; stopRound(true); renderAll(); }
 /* 한 바퀴 */
+function defaultOrder(s) { const first = AIS.indexOf(suggestedNext(s)); return [0, 1, 2].map(i => AIS[(first + i) % 3]); }
+const relayOrder = s => (s.order && s.order.length ? s.order : defaultOrder(s));
 function startRound() {
   const s = cur(); if (!s || st.busy || st.waiting) return;
-  const first = AIS.indexOf(suggestedNext(s));
-  let q = [0, 1, 2].map(i => AIS[(first + i) % 3]);
-  if (!cfg().geminiKey) q = q.filter(x => x !== 'GEMINI');
+  let q = [...relayOrder(s)];
+  if (!cfg().geminiKey && q.includes('GEMINI')) { q = q.filter(x => x !== 'GEMINI'); toast('Gemini 키가 없어 Gemini 차례는 건너뜁니다.'); }
+  if (!q.length) { toast('순서에 넣을 AI가 없어요.'); return; }
   st.round = { active: true, queue: q, total: q.length };
   advanceRound(true);
 }
@@ -485,25 +487,31 @@ function renderBar() {
     B.innerHTML = roundLine + `
       <div class="row"><b style="color:${SP[w.speaker].color}">${SP[w.speaker].label} 차례</b><span class="muted grow">${w.opened ? '① 완료 — ' + app + '에 붙여넣고 보낸 뒤, 답을 복사해 오세요' : '① 질문을 복사하고 ' + app + '을 엽니다'}</span></div>
       <div class="row"><button class="${w.opened ? '' : 'primary'} grow" id="openBtn" style="background:${w.opened ? '' : SP[w.speaker].color};border:none;color:#fff">📋 ${w.opened ? '다시 복사·열기' : '복사하고 ' + app + ' 열기'}</button><button class="ghost" id="peek">질문 보기</button><button class="ghost" id="cancelW">취소</button></div>
-      <textarea id="pasteBox" rows="2" placeholder="② ${app}의 답을 여기에 붙여넣기 (Ctrl+V) — 붙여넣는 즉시 등록됩니다"></textarea>
-      <button id="clipBtn">📥 클립보드에서 바로 가져오기</button>`;
+      <textarea id="pasteBox" rows="3" placeholder="② ${app}의 답을 여기에 붙여넣기 (길게 눌러 붙여넣기 · Ctrl+V)">${esc(w.draft || '')}</textarea>
+      <div class="row"><button class="primary grow" id="upBtn" style="min-height:48px" ${w.draft && w.draft.trim() ? '' : 'disabled'}>⬆ 대화창에 올리기</button><button id="clipBtn" style="min-height:48px">📥 클립보드에서 가져오기</button></div>`;
     $('#openBtn').onclick = copyAndOpen;
     $('#cancelW').onclick = cancelWaiting;
     $('#peek').onclick = () => showText(SP[w.speaker].label + '에게 보낼 질문', w.prompt);
     $('#clipBtn').onclick = pasteFromClipboard;
-    const pb = $('#pasteBox');
-    pb.addEventListener('paste', e => { const t = e.clipboardData && e.clipboardData.getData('text'); if (t) { e.preventDefault(); submitAnswer(t); } });
+    const pb = $('#pasteBox'), up = $('#upBtn');
+    // 모바일 키보드(Gboard 클립보드 등)는 paste 이벤트 없이 글자만 넣으므로, 입력 내용을 보관하고 버튼으로 올린다
+    pb.oninput = () => { w.draft = pb.value; up.disabled = !pb.value.trim(); };
+    up.onclick = () => submitAnswer(pb.value);
+    // PC에서 Ctrl+V는 지금처럼 바로 등록, Ctrl+Enter로도 올리기
+    pb.addEventListener('paste', e => { if (!matchMedia('(pointer:fine)').matches) return; const t = e.clipboardData && e.clipboardData.getData('text'); if (t && !pb.value.trim()) { e.preventDefault(); submitAnswer(t); } });
+    pb.onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitAnswer(pb.value); } };
   } else {
     const next = suggestedNext(s);
     B.innerHTML = roundLine + `
       <div class="row modes">${Object.entries(MODES).map(([k, m]) => `<button data-m="${k}" class="${s.mode === k ? 'sel' : ''}">${m.label}</button>`).join('')}
         <span class="sp"></span><span class="muted">다음 추천: ${SP[next].label}</span></div>
       <div class="aibtns">${AIS.map(a => `<button data-ai="${a}" class="${a === next ? '' : 'dim'}" style="background:${SP[a].color}">${SP[a].label}</button>`).join('')}</div>
-      <button id="roundBtn">🔁 한 바퀴 이어달리기 (${SP[next].label}부터)</button>
+      <div class="row"><button id="roundBtn" class="grow">🔁 이어달리기: ${relayOrder(s).map(a => SP[a].label).join(' → ')}${s.order && s.order.length ? '' : ' (자동)'}</button><button class="ghost" id="orderBtn">순서</button></div>
       <div class="row"><textarea id="note" class="grow" rows="1" placeholder="AI에게 질문·의견 (다음 AI가 먼저 답해요) — Ctrl+Enter로 넣기">${esc(st.note)}</textarea><button id="noteBtn">넣기</button></div>`;
     B.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { s.mode = b.dataset.m; touch(s); renderBar(); });
     B.querySelectorAll('[data-ai]').forEach(b => b.onclick = () => b.dataset.ai === 'GEMINI' ? askGemini() : askManual(b.dataset.ai, true));
     $('#roundBtn').onclick = startRound;
+    $('#orderBtn').onclick = orderDialog;
     const note = $('#note');
     note.oninput = () => st.note = note.value;
     const send = () => { const t = note.value.trim(); if (!t) return; st.note = ''; addTurn('USER', t); toast('질문을 넣었어요. 다음 AI가 먼저 답합니다.'); };
@@ -547,6 +555,36 @@ function rolesDialog() {
   dlg.querySelectorAll('[data-p]').forEach(b => b.onclick = () => AIS.forEach(a => $('#r_' + a).value = PRESETS[b.dataset.p].roles[a] || ''));
   $('#rOk').onclick = () => { s.roles = {}; AIS.forEach(a => { const v = $('#r_' + a).value.trim(); if (v) s.roles[a] = v; }); touch(s); dlg.close(); renderAll(); };
   $('#rX').onclick = () => dlg.close(); dlg.showModal();
+}
+/* 이어달리기 순서: 누르는 순서대로 쌓기 (같은 AI 반복 가능, 최대 6명) */
+function orderDialog() {
+  const s = cur(); if (!s) return;
+  let seq = [...(s.order && s.order.length ? s.order : defaultOrder(s))];
+  const draw = () => {
+    dlg.innerHTML = `<b>이어달리기 순서</b>
+      <div class="muted" style="margin-top:4px">아래 AI를 누르는 순서대로 쌓입니다. 같은 AI를 여러 번 넣을 수 있어요 (최대 6).</div>
+      <div class="card" style="margin-top:10px;background:var(--bg);display:flex;flex-direction:column;gap:6px;min-height:56px">
+        ${seq.length ? seq.map((a, i) => `<div class="row"><b style="width:22px">${i + 1}</b><span class="dot" style="background:${SP[a].color}"></span><span class="grow">${SP[a].label}</span>
+          <button class="ghost" data-up="${i}" style="min-height:34px;padding:0 10px" ${i ? '' : 'disabled'} aria-label="위로">▲</button>
+          <button class="ghost" data-dn="${i}" style="min-height:34px;padding:0 10px" ${i < seq.length - 1 ? '' : 'disabled'} aria-label="아래로">▼</button>
+          <button class="ghost" data-rm="${i}" style="min-height:34px;padding:0 10px" aria-label="빼기">✕</button></div>`).join('') : '<div class="muted">비어 있어요. 아래에서 AI를 눌러 넣으세요.</div>'}
+      </div>
+      <div class="aibtns" style="margin-top:10px">${AIS.map(a => `<button data-add="${a}" style="background:${SP[a].color}" ${seq.length >= 6 ? 'disabled' : ''}>＋ ${SP[a].label}</button>`).join('')}</div>
+      ${!cfg().geminiKey && seq.includes('GEMINI') ? '<div class="muted" style="color:var(--bad);margin-top:6px">Gemini 키가 없어서 Gemini 차례는 건너뜁니다.</div>' : ''}
+      <div class="row" style="margin-top:10px"><button class="ghost" id="oClr">비우기</button><button class="ghost" id="oAuto">자동(추천 순서)</button></div>
+      <div class="row" style="margin-top:10px"><button class="primary grow" id="oGo" ${seq.length ? '' : 'disabled'}>저장하고 시작</button><button id="oOk" ${seq.length ? '' : 'disabled'}>저장</button><button class="ghost" id="oX">닫기</button></div>`;
+    dlg.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { if (seq.length < 6) seq.push(b.dataset.add); draw(); });
+    dlg.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { seq.splice(+b.dataset.rm, 1); draw(); });
+    dlg.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { const i = +b.dataset.up; [seq[i - 1], seq[i]] = [seq[i], seq[i - 1]]; draw(); });
+    dlg.querySelectorAll('[data-dn]').forEach(b => b.onclick = () => { const i = +b.dataset.dn; [seq[i + 1], seq[i]] = [seq[i], seq[i + 1]]; draw(); });
+    $('#oClr').onclick = () => { seq = []; draw(); };
+    $('#oAuto').onclick = () => { s.order = []; touch(s); dlg.close(); renderBar(); toast('자동 순서(마지막 발언 다음 AI부터)로 돌렸어요.'); };
+    const save = () => { s.order = [...seq]; touch(s); dlg.close(); renderBar(); };
+    $('#oOk').onclick = () => { save(); toast('순서를 저장했어요.'); };
+    $('#oGo').onclick = () => { save(); startRound(); };
+    $('#oX').onclick = () => dlg.close();
+  };
+  draw(); dlg.showModal();
 }
 function sessionMenu(s) {
   const folders = [...new Set(Object.values(sessions).filter(x => !x.deleted).map(x => x.folder).filter(Boolean))].sort();
